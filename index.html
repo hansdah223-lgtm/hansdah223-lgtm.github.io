@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2b2250">
+<title>Rooftop Dash</title>
+<meta name="claude:search" content="Rooftop Dash is a touch-controlled endless runner game. Tap to jump and tap again to double jump over chimneys on a dusk skyline while the speed climbs. It works like classic side-scrolling jumpers.">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#2b2250}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Rooftop Dash. Tap or press space to jump."></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+let W,H,G,best=0,state='ready',p,obs,speed,score,gap,dist,last=0,overAt=0;
+try{best=+localStorage.getItem('rd-best')||0}catch(e){}
+let level=1,flash=0,ac,mute=false;
+const SKY=[['#2b2250','#f08a6b'],['#0f1b3d','#4a6fa5'],['#3d1f4e','#e0607e'],['#123c3a','#e8b86b'],['#050515','#3b2a6b']];
+const TUNE=[330,0,392,440,0,392,330,294,262,0,330,392,0,330,294,0];
+const BASS=[110,87,131,98];
+let beat=0,wait=0;
+function music(t){
+  wait-=t;
+  if(wait>0)return;
+  wait+=Math.max(.14,.2-level*.008);
+  const n=TUNE[beat%16];
+  if(n)beep(n,n,.16,'triangle',.06);
+  if(beat%4===0){const b=BASS[(beat>>4)%4];beep(b,b,.3,'sine',.12)}
+  beat++;
+}
+function beep(f,to,len,type,vol){
+  if(mute||!ac)return;
+  const o=ac.createOscillator(),g=ac.createGain(),n=ac.currentTime;
+  o.type=type||'square';o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(to,n+len);
+  g.gain.setValueAtTime(vol||.08,n);g.gain.exponentialRampToValueAtTime(.001,n+len);
+  o.connect(g);g.connect(ac.destination);o.start(n);o.stop(n+len);
+}
+function audio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+function size(){
+  const d=devicePixelRatio||1,r=c.getBoundingClientRect();
+  const s=Math.min(r.width/480,r.height/420);
+  W=r.width/s;H=r.height/s;G=H*.74;
+  c.width=r.width*d;c.height=r.height*d;x.setTransform(d*s,0,0,d*s,0,0);
+  if(p&&p.on)p.y=G;
+}
+function reset(){p={y:G,v:0,jumps:0,on:true};obs=[];speed=300;score=0;gap=380;dist=0;level=1;flash=0;beat=0;wait=0}
+function press(){
+  audio();
+  if(state==='over'&&performance.now()-overAt<500)return;
+  if(state!=='play'){if(state!=='paused')reset();state='play';return}
+  if(p.jumps<2){p.v=p.jumps?-620:-720;p.jumps++;p.on=false;beep(p.jumps>1?520:330,p.jumps>1?900:620,.12)}
+}
+c.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  const b=c.getBoundingClientRect();
+  if(e.clientX>b.right-90&&e.clientY<b.top+60){mute=!mute;return}
+  press();
+});
+addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='ArrowUp'){e.preventDefault();if(!e.repeat)press()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')state='paused'});
+addEventListener('resize',size);
+function update(t){
+  music(t);
+  speed=Math.min(620,speed+8*t);dist+=speed*t;score=Math.floor(dist/40);
+  flash=Math.max(0,flash-t);
+  const l=1+Math.floor(score/250);
+  if(l>level){level=l;flash=1.5;speed=Math.min(620,speed+20);beep(440,1320,.4,'triangle')}
+  p.v+=2100*t;p.y+=p.v*t;
+  if(p.y>=G){p.y=G;p.v=0;p.jumps=0;p.on=true}
+  gap-=speed*t;
+  if(gap<=0){
+    const wide=level>=3&&Math.random()<.3?40:0;
+    obs.push({x:W+20,w:28+Math.random()*30+wide,h:34+Math.random()*(level>=2?56:40)});
+    gap=speed*.85+Math.random()*260;
+  }
+  for(const o of obs){
+    o.x-=speed*t;
+    if(o.x<110&&o.x+o.w>74&&p.y>G-o.h+5){
+      state='over';overAt=performance.now();beep(220,50,.45,'sawtooth');
+      if(score>best){best=score;try{localStorage.setItem('rd-best',best)}catch(e){}}
+    }
+  }
+  obs=obs.filter(o=>o.x+o.w>0);
+}
+function box(a,b,w,h,col){x.fillStyle=col;x.fillRect(a,b,w,h)}
+function text(s,y,size,col){x.fillStyle=col||'#fff4dc';x.font='800 '+size+'px "Trebuchet MS",sans-serif';x.textAlign='center';x.fillText(s,W/2,y)}
+function skyline(off,w,base,col){
+  x.fillStyle=col;
+  const n=Math.floor(off/w);
+  for(let i=n;i<n+W/w+2;i++){
+    const h=base+(i*73%97);
+    x.fillRect(i*w-off,G-h,w-6,h);
+  }
+}
+function draw(){
+  const g=x.createLinearGradient(0,0,0,G);
+  const sky=SKY[(level-1)%SKY.length];g.addColorStop(0,sky[0]);g.addColorStop(1,sky[1]);
+  box(0,0,W,H,g);
+  x.fillStyle='#ffd27a';x.beginPath();x.arc(W*.78,G-190,44,0,7);x.fill();
+  skyline(dist*.15,70,80,'#8a4f7d');
+  skyline(dist*.4,96,30,'#56356a');
+  box(0,G,W,H-G,'#221a3d');box(0,G,W,8,'#ffd27a');
+  for(let i=-(dist%80);i<W;i+=80)box(i,G+30,34,44,'#3a2d63');
+  for(const o of obs){box(o.x,G-o.h,o.w,o.h,'#c4483f');box(o.x-4,G-o.h,o.w+8,9,'#221a3d')}
+  // fox
+  const y=p.y,run=p.on&&state==='play'?Math.sin(dist/18)*7:4;
+  box(78,y-12,8,12+Math.min(0,run),'#221a3d');box(100,y-12,8,12+Math.min(0,-run),'#221a3d');
+  box(74,y-36,38,26,'#ff9a3c');box(56,y-34,22,11,'#ff9a3c');box(52,y-34,8,11,'#fff4dc');
+  box(94,y-52,28,24,'#ff9a3c');box(94,y-62,9,11,'#ff9a3c');box(113,y-62,9,11,'#ff9a3c');
+  box(108,y-38,18,10,'#fff4dc');box(111,y-46,5,5,'#221a3d');
+  text(score,54,40);text('Best '+best,80,17);text('Level '+level,102,17);
+  x.font='700 16px "Trebuchet MS",sans-serif';x.textAlign='right';x.fillText(mute?'Sound off':'Sound on',W-14,30);
+  if(flash>0&&state==='play')text('Level '+level,H*.3,42,'#ffd27a');
+  if(state==='ready'){text('Rooftop Dash',H*.3,48);text('Tap to start. Tap twice to double jump.',H*.3+36,18)}
+  if(state==='paused'){text('Paused',H*.3,42);text('Tap to keep running',H*.3+34,18)}
+  if(state==='over'){text('You hit a chimney',H*.3,38);text('Tap to run again',H*.3+34,18)}
+}
+function loop(now){
+  const t=Math.min(.033,(now-last)/1000||0);last=now;
+  if(state==='play')update(t);
+  draw();requestAnimationFrame(loop);
+}
+size();reset();requestAnimationFrame(loop);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
